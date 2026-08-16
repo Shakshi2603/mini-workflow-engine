@@ -23,6 +23,44 @@ def test_task_succeeds_after_retry() -> None:
     ]
 
 
+def test_dependent_task_waits_for_retrying_parent_to_succeed() -> None:
+    events: list[str] = []
+    calls = 0
+
+    def parent() -> str:
+        nonlocal calls
+        calls += 1
+        events.append(f"parent#{calls}")
+        if calls == 1:
+            raise RuntimeError("temporary failure")
+        return "parent-ok"
+
+    def child() -> None:
+        events.append("child#1")
+
+    result = Workflow(
+        [
+            Task(id="parent", action=parent, retries=1),
+            Task(id="child", action=child, dependencies=("parent",)),
+        ]
+    ).run()
+
+    assert events == ["parent#1", "parent#2", "child#1"]
+    assert calls == 2
+    assert result.succeeded is True
+    assert result.for_task("parent").status is TaskStatus.SUCCEEDED
+    assert result.for_task("parent").attempts == 2
+    assert result.for_task("child").status is TaskStatus.SUCCEEDED
+    assert result.for_task("child").attempts == 1
+    assert result.execution_order == ("parent#1", "parent#2", "child#1")
+    assert [record.task_id for record in result.attempts] == ["parent", "parent", "child"]
+    assert [record.status for record in result.attempts] == [
+        AttemptStatus.FAILED,
+        AttemptStatus.SUCCEEDED,
+        AttemptStatus.SUCCEEDED,
+    ]
+
+
 def test_permanent_failure_is_reported() -> None:
     def broken() -> None:
         raise ValueError("bad input")

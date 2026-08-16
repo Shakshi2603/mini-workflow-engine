@@ -68,7 +68,6 @@ class Scheduler:
     ) -> bool:
         dependencies = self._tasks[task_id].dependencies
         return all(
-            states[dependency_id]
-            in {TaskStatus.SUCCEEDED, TaskStatus.RETRY_PENDING}
+            states[dependency_id] is TaskStatus.SUCCEEDED
             for dependency_id in dependencies
         )
